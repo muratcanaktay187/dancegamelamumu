@@ -1,0 +1,457 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lamumu Dance Game</title>
+<style>
+  :root{
+    --hud-shadow: 2px 2px 5px #000;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    overflow:hidden;
+    background-image:url('background.jpg');
+    background-size:contain;   /* show full image without cropping */
+    background-position:center;
+    background-repeat:no-repeat;
+    background-color:#000;     /* fill letterbox space */
+    font-family:system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    color:#fff;
+  }
+
+  /* HUD */
+  .score {position:fixed; top:10px; left:10px; font-size:22px; font-weight:800; text-shadow:var(--hud-shadow); z-index:9999;}
+  .combo {position:fixed; top:10px; right:10px; font-size:22px; font-weight:800; text-shadow:var(--hud-shadow); z-index:9999;}
+  .timer-wrap{position:fixed; top:52px; left:50%; transform:translateX(-50%); width:min(680px, 88vw); height:24px; background:rgba(0,0,0,0.55); border-radius:12px; z-index:9999; overflow:hidden; box-shadow:0 4px 18px rgba(0,0,0,.35)}
+  .timer-fill{height:100%; background:linear-gradient(90deg, #ffb703, #fb8500); border-radius:12px; transform-origin:left center; width:100%}
+  .timer-text{position:absolute; inset:0; text-align:center; line-height:24px; font-weight:900; text-shadow:1px 1px 3px #000; letter-spacing:.5px}
+
+  /* Character */
+  .cow{position:absolute; bottom:20%; left:50%; transform:translateX(-50%); width:180px; transition:transform .12s ease; filter: drop-shadow(0 6px 18px rgba(0,0,0,.45));}
+  .cow img{width:100%; height:auto; display:block;}
+
+  /* Receptor */
+  .receptors{position:fixed; bottom:15%; left:50%; transform:translateX(-50%); display:flex; gap:28px; z-index:5000;}
+  .receptor{
+    width:72px; height:72px; background:rgba(0,0,0,0.45); border-radius:14px;
+    display:flex; align-items:center; justify-content:center; font-size:36px;
+    transition:transform .06s ease, background .06s ease; user-select:none;
+    box-shadow:0 6px 16px rgba(0,0,0,.4), inset 0 0 0 2px rgba(255,255,255,.08);
+    backdrop-filter: blur(3px);
+  }
+  .receptor.active{background:rgba(255,255,255,0.75); transform:scale(1.06)}
+
+  /* Falling notes */
+  .note{
+    position:absolute; width:72px; height:72px; display:flex; align-items:center; justify-content:center;
+    font-size:36px; color:#fff; text-shadow:2px 2px 4px #000; pointer-events:none;
+    filter: drop-shadow(0 4px 10px rgba(0,0,0,.5));
+  }
+
+  /* Overlay */
+  .overlay{position:fixed; inset:0; background:rgba(0,0,0,0.86); display:flex; align-items:center; justify-content:center; z-index:10000; padding:20px;}
+  .overlay-content{background:#1c1c1c; padding:22px; border-radius:16px; text-align:center; color:#fff; width:min(480px, 92vw); box-shadow:0 12px 36px rgba(0,0,0,.5)}
+  .overlay-content h2{margin:0 0 6px 0}
+  .overlay-content p{margin:6px 0 14px 0; opacity:.92}
+  .leaderboard{margin-top:12px; text-align:left; background:#111; padding:10px 12px; border-radius:10px; max-height:220px; overflow:auto;}
+  .leaderboard h3{margin:0 0 8px 0}
+  .leaderboard ol{margin:0; padding-left:18px}
+  button{
+    padding:10px 14px; margin-top:10px; border:none; border-radius:10px; cursor:pointer; font-weight:800;
+    background:#ffb703; color:#111; box-shadow:0 6px 16px rgba(0,0,0,.35);
+  }
+  button.secondary{background:#e0e0e0; color:#111}
+  button.danger{background:#ef4444; color:#fff}
+  a.button-link{display:inline-block; padding:10px 14px; margin-top:10px; background:#1da1f2; color:#fff; border-radius:10px; text-decoration:none; font-weight:800}
+
+  /* Mobile touch controls */
+  .touch-controls{
+    position:fixed; bottom:28px; left:50%; transform:translateX(-50%); display:flex; gap:14px; z-index:7000;
+  }
+  .touch-btn{width:64px; height:64px; border-radius:14px; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; font-size:28px; color:#fff; user-select:none}
+  .touch-btn:active{background:rgba(255,255,255,.75); color:#111}
+  @media (min-width: 900px){
+    .touch-controls{display:none}
+  }
+</style>
+</head>
+<body>
+  <!-- HUD -->
+  <div class="score" id="scoreLabel">SCORE: 0</div>
+  <div class="combo" id="comboLabel">COMBO: 0</div>
+  <div class="timer-wrap" aria-label="Time">
+    <div class="timer-fill" id="timerFill"></div>
+    <div class="timer-text" id="timerText">60</div>
+  </div>
+
+  <!-- Character -->
+  <div class="cow" id="cow"><img id="character" src="character.png" alt="Character"></div>
+
+  <!-- Receptor -->
+  <div class="receptors" id="receptors">
+    <div class="receptor" id="rc-left"  data-dir="left">⬅️</div>
+    <div class="receptor" id="rc-down"  data-dir="down">⬇️</div>
+    <div class="receptor" id="rc-up"    data-dir="up">⬆️</div>
+    <div class="receptor" id="rc-right" data-dir="right">➡️</div>
+  </div>
+
+  <!-- Notes -->
+  <div id="notes" aria-hidden="true"></div>
+
+  <!-- Music -->
+  <audio id="music" src="music.mp3" preload="auto"></audio>
+
+  <!-- Mobile controls -->
+  <div class="touch-controls" id="touchControls">
+    <div class="touch-btn" data-dir="left">⬅️</div>
+    <div class="touch-btn" data-dir="down">⬇️</div>
+    <div class="touch-btn" data-dir="up">⬆️</div>
+    <div class="touch-btn" data-dir="right">➡️</div>
+  </div>
+
+  <!-- Start Screen -->
+  <div class="overlay" id="startOverlay" role="dialog" aria-modal="true">
+    <div class="overlay-content">
+      <h2>Lamumu Dance Game</h2>
+      <p>Hit the notes with the arrow keys in order! Miss and your combo resets.</p>
+      <button id="startBtn">🎵 Start Game</button>
+      <button id="howBtn" class="secondary">How to Play?</button>
+    </div>
+  </div>
+
+<script>
+/* -------------------- Elements -------------------- */
+const receptors = {
+  left:  document.getElementById('rc-left'),
+  down:  document.getElementById('rc-down'),
+  up:    document.getElementById('rc-up'),
+  right: document.getElementById('rc-right'),
+};
+const notesContainer = document.getElementById('notes');
+const scoreLabel = document.getElementById('scoreLabel');
+const comboLabel = document.getElementById('comboLabel');
+const timerFill = document.getElementById('timerFill');
+const timerText = document.getElementById('timerText');
+const music = document.getElementById('music');
+const startOverlay = document.getElementById('startOverlay');
+const startBtn = document.getElementById('startBtn');
+const howBtn = document.getElementById('howBtn');
+const cow = document.getElementById('cow');
+const touchControls = document.getElementById('touchControls');
+
+/* -------------------- State -------------------- */
+let score=0, combo=0, timeLeft=60, running=false, paused=false;
+let speed = 3;                 // initial falling speed (px/frame)
+let maxSpeed = 12;             // cap
+let spawnIntervalMs = 1400;    // note spawn interval
+let spawnTimer = null;
+let timerInt = null;
+let rafId = null;
+let noteQueue = [];            // queued notes (DOM elements)
+let bestComboThisRun = 0;
+
+/* -------------------- Helpers -------------------- */
+function updateHUD(){
+  scoreLabel.textContent = 'SCORE: ' + score;
+  comboLabel.textContent = 'COMBO: ' + combo;
+  if(combo > bestComboThisRun) bestComboThisRun = combo;
+}
+function setTimerUI(){
+  timerText.textContent = Math.max(0, timeLeft);
+  timerFill.style.width = (Math.max(0, timeLeft) / 60 * 100) + "%";
+}
+function pulse(el){
+  el.classList.add('active');
+  setTimeout(()=> el.classList.remove('active'), 100);
+}
+function receptorCenterTop(){
+  // all receptors share same y, use one
+  const r = receptors.up.getBoundingClientRect();
+  return r.top + r.height/2;
+}
+
+/* -------------------- Start / Pause -------------------- */
+function startGame(){
+  // reset
+  noteQueue.forEach(n=>n.remove());
+  noteQueue.length = 0;
+  score=0; combo=0; bestComboThisRun=0; timeLeft=60; speed=3; spawnIntervalMs=1400;
+  updateHUD(); setTimerUI();
+
+  // remove start overlay, start music
+  if(startOverlay) startOverlay.remove();
+
+  running = true; paused = false;
+  music.currentTime = 0;
+  music.play().catch(()=>{});
+
+  // countdown
+  timerInt = setInterval(()=>{
+    if(!running || paused) return;
+    timeLeft--;
+    if(timeLeft<=0){ timeLeft=0; setTimerUI(); endGame(); return; }
+    setTimerUI();
+  }, 1000);
+
+  // notes
+  if(spawnTimer) clearInterval(spawnTimer);
+  spawnTimer = setInterval(()=>{ if(running && !paused) spawnNote(); }, spawnIntervalMs);
+
+  // speed ramp
+  setSpeedRamp();
+
+  // animation loop
+  if(rafId) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(loop);
+}
+
+function togglePause(){
+  if(!running) return;
+  paused = !paused;
+  if(paused){
+    music.pause();
+    showPauseOverlay();
+  } else {
+    hidePauseOverlay();
+    music.play().catch(()=>{});
+  }
+}
+
+function showPauseOverlay(){
+  const id = 'pauseOverlay';
+  if(document.getElementById(id)) return;
+  const o = document.createElement('div');
+  o.className='overlay'; o.id=id;
+  o.innerHTML = `<div class="overlay-content">
+    <h2>Paused</h2>
+    <button id="resumeBtn">Resume</button>
+    <button id="quitBtn" class="danger">Quit & View Score</button>
+  </div>`;
+  document.body.appendChild(o);
+  document.getElementById('resumeBtn').addEventListener('click', togglePause);
+  document.getElementById('quitBtn').addEventListener('click', ()=>{ paused=false; endGame(); });
+}
+function hidePauseOverlay(){
+  const o = document.getElementById('pauseOverlay');
+  if(o) o.remove();
+}
+
+/* -------------------- Note Spawning -------------------- */
+const directions = ['left','down','up','right'];
+
+function spawnNote(){
+  const dir = directions[Math.floor(Math.random()*directions.length)];
+  const div = document.createElement('div');
+  div.className='note';
+  div.dataset.dir = dir;
+  // align x to receptor
+  const r = receptors[dir].getBoundingClientRect();
+  div.style.left = (r.left) + 'px';
+  div.style.top = '-72px';
+  div.textContent = receptors[dir].textContent;
+  notesContainer.appendChild(div);
+  noteQueue.push(div);
+}
+
+/* -------------------- Game Loop -------------------- */
+function loop(){
+  if(running && !paused){
+    const all = document.querySelectorAll('.note');
+    const targetY = receptorCenterTop();
+
+    all.forEach(note=>{
+      const nextTop = note.offsetTop + speed;
+      note.style.top = nextTop + 'px';
+
+      // off screen?
+      if(nextTop > window.innerHeight){
+        // if it's the queued-next note, you missed -> reset combo
+        if(noteQueue.length && noteQueue[0] === note){
+          combo = 0; updateHUD();
+          noteQueue.shift();
+        }
+        note.remove();
+      }
+    });
+  }
+  rafId = requestAnimationFrame(loop);
+}
+
+/* -------------------- Speed Ramp -------------------- */
+let rampTimer = null;
+function setSpeedRamp(){
+  if(rampTimer) clearInterval(rampTimer);
+  rampTimer = setInterval(()=>{
+    if(!running || paused) return;
+    // increase fall speed, tighten spawn interval
+    if(speed < maxSpeed) speed = Math.min(maxSpeed, speed + 0.35);
+    if(spawnIntervalMs > 700){
+      spawnIntervalMs = Math.max(700, spawnIntervalMs - 60);
+      if(spawnTimer) {
+        clearInterval(spawnTimer);
+        spawnTimer = setInterval(()=>{ if(running && !paused) spawnNote(); }, spawnIntervalMs);
+      }
+    }
+  }, 5000);
+}
+
+/* -------------------- Input (prevent scrolling) -------------------- */
+window.addEventListener('keydown', (e)=>{
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)){
+    e.preventDefault();
+  }
+});
+window.addEventListener('keydown', (e)=>{
+  if(e.key==='Escape') { togglePause(); return; }
+  if(paused || !running) return;
+
+  if(e.key==='ArrowUp')    handleInput('up');
+  if(e.key==='ArrowDown')  handleInput('down');
+  if(e.key==='ArrowLeft')  handleInput('left');
+  if(e.key==='ArrowRight') handleInput('right');
+});
+
+/* -------------------- Touch Controls -------------------- */
+touchControls.addEventListener('touchstart', (e)=>{
+  if(paused || !running) return;
+  const t = e.target.closest('.touch-btn');
+  if(!t) return;
+  handleInput(t.dataset.dir);
+}, {passive:true});
+
+/* -------------------- Input Handling -------------------- */
+function handleInput(dir){
+  pulse(receptors[dir]);
+  animateCow(dir);
+  checkHit(dir);
+}
+
+function animateCow(dir){
+  // small directional nudge
+  const base = 'translateX(-50%)';
+  if(dir==='left')  cow.style.transform = base + ' translateX(-18px) rotate(-6deg)';
+  if(dir==='right') cow.style.transform = base + ' translateX(18px) rotate(6deg)';
+  if(dir==='up')    cow.style.transform = base + ' translateY(-22px)';
+  if(dir==='down')  cow.style.transform = base + ' translateY(22px)';
+  setTimeout(()=>{ cow.style.transform = base; }, 140);
+}
+
+/* -------------------- Hit Check (FIFO queue) -------------------- */
+function checkHit(dir){
+  if(!noteQueue.length) { combo = 0; updateHUD(); return; }
+
+  const note = noteQueue[0]; // only the NEXT note can be hit
+  if(!note || note.dataset.dir !== dir){
+    combo = 0; updateHUD(); return;
+  }
+
+  // close to receptor?
+  const noteRect = note.getBoundingClientRect();
+  const recRect = receptors[dir].getBoundingClientRect();
+  const noteCenterY = noteRect.top + noteRect.height/2;
+  const recCenterY  = recRect.top + recRect.height/2;
+  const diff = Math.abs(noteCenterY - recCenterY);
+
+  const tolerance = 52;
+
+  if(diff < tolerance){
+    // successful hit with combo bonus
+    score += 100 + combo * 10;   // base 100 + growing combo bonus
+    combo++;
+    updateHUD();
+    note.remove();
+    noteQueue.shift();
+  } else {
+    // bad timing -> combo breaks (note stays; you can still try again if it passes again)
+    combo = 0;
+    updateHUD();
+  }
+}
+
+/* -------------------- End & Results -------------------- */
+function endGame(){
+  running = false;
+  paused = false;
+  clearInterval(timerInt);
+  clearInterval(spawnTimer);
+  clearInterval(rampTimer);
+  try{ music.pause(); }catch(_){}
+
+  showResult();
+}
+
+function showResult(){
+  const overlay=document.createElement('div');
+  overlay.className='overlay';
+  overlay.innerHTML=`
+    <div class="overlay-content">
+      <h2>Game Over!</h2>
+      <p>Your Score: <b>${score}</b></p>
+      <p>Best Combo: <b>${bestComboThisRun}</b></p>
+      <input type="text" id="playerName" placeholder="Enter your name" style="width:100%; padding:10px; border-radius:8px; border:none; margin-top:8px"> <br>
+      <button id="saveBtn">Save</button>
+      <button id="restartBtn" class="secondary">Play Again</button>
+      <div class="leaderboard" id="leaderboard"></div>
+      <a id="shareX" class="button-link" target="_blank" rel="noopener">Share on X</a>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  document.getElementById('restartBtn').addEventListener('click', ()=>{
+    overlay.remove();
+    startGame();
+  });
+  document.getElementById('saveBtn').addEventListener('click', saveScore);
+  loadScores();
+
+  // share link
+  const text = encodeURIComponent(`My score is ${score}! Combo: ${bestComboThisRun} #LamumuDance`);
+  document.getElementById('shareX').href = `https://twitter.com/intent/tweet?text=${text}`;
+}
+
+/* -------------------- Leaderboard (localStorage) -------------------- */
+function saveScore(){
+  const name = (document.getElementById('playerName').value || 'Anonymous').slice(0,24);
+  const scores = JSON.parse(localStorage.getItem('scores') || '[]');
+  scores.push({name, score, combo: bestComboThisRun, date: Date.now()});
+  scores.sort((a,b)=> b.score - a.score || b.combo - a.combo);
+  localStorage.setItem('scores', JSON.stringify(scores.slice(0,50))); // keep up to 50
+  loadScores();
+}
+function loadScores(){
+  const scores = JSON.parse(localStorage.getItem('scores') || '[]').slice(0,10);
+  const list = scores.map((s,i)=> `<li><b>${i+1}.</b> ${escapeHTML(s.name)} — Score: ${s.score}, Combo: ${s.combo}</li>`).join('');
+  const box = document.getElementById('leaderboard');
+  if(box) box.innerHTML = `<h3>Leaderboard (Top 10)</h3><ol>${list || '<li>No records yet</li>'}</ol>`;
+}
+function escapeHTML(str){
+  return String(str).replace(/[&<>"']/g, m=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
+}
+
+/* -------------------- Init -------------------- */
+startBtn.addEventListener('click', startGame);
+howBtn.addEventListener('click', ()=>{
+  alert(
+`Rules:
+• Only hit the NEXT falling note in the right direction when it’s close to the receptor.
+• Wrong direction or missed next note resets COMBO.
+• You can still hit a note until it leaves the screen.
+• The game speeds up over time. Press ESC to pause/resume.
+• On mobile, use the buttons below.`
+  );
+});
+
+// keep x positions of existing notes on resize (do nothing)
+
+// auto-pause when tab hidden
+document.addEventListener('visibilitychange', ()=>{
+  if(document.hidden && running && !paused){
+    togglePause();
+  }
+});
+</script>
+</body>
+</html>
+
